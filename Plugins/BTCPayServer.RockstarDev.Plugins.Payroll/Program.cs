@@ -31,6 +31,7 @@ public class VendorPayPlugin : BaseBTCPayServerPlugin
 
         serviceCollection.AddSingleton<VendorPayPassHasher>();
         serviceCollection.AddSingleton<EmailService>();
+        serviceCollection.AddSingleton<VendorPayTransactionLookup>();
 
         // hosted services
         serviceCollection.AddSingleton<IHostedService, VendorPayPaidHostedService>();

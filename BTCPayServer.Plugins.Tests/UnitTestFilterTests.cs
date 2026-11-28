@@ -345,12 +345,14 @@ public class UnitTestFilterTests
     {
         // Fails closed the other way: if someone adds a Category trait to a pure
         // unit class, or moves one under PlaywrightBaseTest, CI would quietly stop
-        // running it. These four carry the money-handling and parsing coverage, so
+        // running it. These carry the money-handling and parsing coverage, so
         // name them explicitly.
         var mustBeUnitTests = new[]
         {
             typeof(StonewallSplitterTests),
             typeof(VendorPayPaidHostedServiceTests),
+            typeof(VendorPayMarkPaidTests),
+            typeof(VendorPayTransactionLookupTests),
             typeof(LnurlVerifyTests.LnurlVerifyConnectionStringTests),
             typeof(VendorPayTests.EnumExtensionsTests)
         };

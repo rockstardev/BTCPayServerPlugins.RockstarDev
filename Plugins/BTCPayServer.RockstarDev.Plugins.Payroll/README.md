@@ -32,6 +32,16 @@ This plugin enables administrators to manage payroll users, inspect invoices, an
   based on current conversion rates)
 - The admin can then sign the generated transaction and broadcast it.
 - Once the transaction is confirmed on the blockchain, the payroll invoice state will be updated to Completed
+- An invoice paid some other way, for example from another wallet, is closed with Mark Paid. It asks for:
+    - **Transaction ID** (optional). If the server's Bitcoin node has the transaction, the amount it sent to each selected invoice is recorded,
+      as for a payment detected automatically, and the paid date is its block's time, or the time the node first saw it while it is
+      unconfirmed. The node has an unconfirmed transaction while it is in its mempool, and a confirmed one only if it runs with `txindex=1`.
+      A transaction that pays nothing to a selected invoice is refused. A transaction the node does not have, or cannot be asked about, is
+      recorded as typed, unchecked, with a warning.
+    - **Paid on** (optional), used when no transaction is given or the node does not have it. Left empty, it is the current time.
+- The Vendor Pay report's `TransactionDate` is that paid date and `TransactionId` is the transaction entered. `Rate`, `PaymentCurrency` and
+  `PaymentAmount` are filled from the transaction when the node has it, unless the invoice shares a paid address with another invoice of the
+  same transaction. `PaidInWallet` is true whenever an amount was recorded, whichever wallet paid
 - The admin can also manage payroll users. The admin can do all of the following:
     - An admin can reset passwords for users
     - An admin can disable/activate payroll users

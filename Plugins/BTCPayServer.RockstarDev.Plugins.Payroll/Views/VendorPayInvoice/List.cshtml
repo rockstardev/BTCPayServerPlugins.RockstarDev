@@ -218,7 +218,7 @@
                                     <vc:icon symbol="payment-receive" />
                                     Download Invoices
                                 </button>
-                                <button type="submit" name="command" value="markpaid" id="markpaid" class="btn btn-link">
+                                <button type="button" id="markpaid" class="btn btn-link" data-bs-toggle="modal" data-bs-target="#MarkPaidModal">
                                     <vc:icon symbol="checkmark" />
                                     Mark Paid
                                 </button>
@@ -339,6 +339,40 @@
             </table>
         </div>
 
+        <div class="modal fade" id="MarkPaidModal" tabindex="-1" aria-labelledby="MarkPaidModalTitle" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="MarkPaidModalTitle">Mark Paid</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="form-group">
+                            <label for="MarkPaidTxId" class="form-label">Transaction ID</label>
+                            <input id="MarkPaidTxId" name="markPaidTxId" type="text" class="form-control font-monospace"
+                                   autocomplete="off" spellcheck="false" />
+                            <div class="form-text">
+                                Optional. If your Bitcoin node has this transaction, the amount it paid to each selected invoice is recorded, and
+                                the paid date is its block's time, or the time the node first saw it while it is unconfirmed. The node has an
+                                unconfirmed transaction while it is in its mempool, and a confirmed one only if it runs with txindex=1.
+                            </div>
+                        </div>
+                        <div class="form-group mb-0">
+                            <label for="MarkPaidDate" class="form-label">Paid on</label>
+                            <input id="MarkPaidDate" name="markPaidDate" type="datetime-local" class="form-control flatdtpicker" placeholder="Now" />
+                            <div class="form-text">
+                                Used when no transaction is given or your node does not have it. Leave empty to use the current time.
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" name="command" value="markpaid" id="MarkPaidConfirm" class="btn btn-primary">Mark Paid</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         @section PageFootContent {
             <script>
                 document.addEventListener("DOMContentLoaded", function () {
@@ -421,6 +455,38 @@
 
                 document.addEventListener('change', function () {
                     toggleButtons()
+                });
+
+                // Enter in a Mark Paid field would submit the form's first button (Email Confirmation).
+                // Delegated, so it also covers the inputs flatpickr adds after this script runs.
+                document.getElementById('MarkPaidModal').addEventListener('keydown', function (event) {
+                    // Escape with the calendar open closes the calendar only. Left alone, the same key would
+                    // also close the dialog, which empties its fields. This listener is added before
+                    // Bootstrap's, which is added when the dialog first opens, so it runs first.
+                    const picker = document.getElementById('MarkPaidDate')._flatpickr;
+                    if (event.key === 'Escape' && picker && picker.isOpen) {
+                        event.stopImmediatePropagation();
+                        picker.close();
+                        return;
+                    }
+                    if (event.key !== 'Enter' || !event.target.matches('input'))
+                        return;
+                    event.preventDefault();
+                    // Inside the calendar (hour, minute, second, year) Enter is flatpickr's key. Its handler
+                    // is on <body>, so it runs after this one, and only then stores the value typed:
+                    // confirming here would submit the date without it.
+                    if (!event.target.closest('.flatpickr-calendar'))
+                        document.getElementById('MarkPaidConfirm').click();
+                });
+
+                // A txid or date left by a dialog that was closed must not be waiting for the next selection.
+                document.getElementById('MarkPaidModal').addEventListener('hidden.bs.modal', function () {
+                    document.getElementById('MarkPaidTxId').value = '';
+                    const date = document.getElementById('MarkPaidDate');
+                    if (date._flatpickr)
+                        date._flatpickr.clear();
+                    else
+                        date.value = '';
                 });
             </script>
         }
