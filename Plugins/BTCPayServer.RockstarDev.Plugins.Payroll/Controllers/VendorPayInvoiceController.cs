@@ -46,7 +46,8 @@ public class VendorPayInvoiceController(
     VendorPayInvoiceUploadHelper payrollInvoiceUploadHelper,
     InvoicesDownloadHelper invoicesDownloadHelper,
     BTCPayWalletProvider walletProvider,
-    PaymentMethodHandlerDictionary paymentMethodHandlers)
+    PaymentMethodHandlerDictionary paymentMethodHandlers,
+    VendorPayTransactionLookup transactionLookup)
     : Controller
 {
     private StoreData CurrentStore => HttpContext.GetStoreData();
@@ -156,16 +157,14 @@ public class VendorPayInvoiceController(
 
     [HttpPost]
     [Authorize(Policy = VendorPayPermissions.InvoicesManage, AuthenticationSchemes = AuthenticationSchemes.Cookie)]
-    public async Task<IActionResult> MassAction(string command, string[] selectedItems)
+    public async Task<IActionResult> MassAction(string command, string[] selectedItems, string markPaidDate = null, string markPaidTxId = null)
     {
-        IActionResult NotSupported(string err)
-        {
-            TempData[WellKnownTempData.ErrorMessage] = err;
-            return RedirectToAction(nameof(List), new { CurrentStore.Id });
-        }
-
         if (selectedItems.Length == 0)
             return NotSupported("No invoice has been selected");
+
+        // Mark Paid loads the invoices itself, after its node lookup.
+        if (command == "markpaid")
+            return await markPaid(selectedItems, markPaidDate, markPaidTxId);
 
         var ctx = pluginDbContextFactory.CreateContext();
         var invoices = await ctx.PayrollInvoices
@@ -187,21 +186,6 @@ public class VendorPayInvoiceController(
             case "payinvoices":
                 return await payInvoices(selectedItems);
 
-            case "markpaid":
-                invoices.ForEach(c =>
-                {
-                    c.State = VendorPayInvoiceState.Completed;
-                    c.PaidAt = DateTimeOffset.UtcNow;
-                });
-                await ctx.SaveChangesAsync();
-
-                // Mark Paid doesn't trigger "paid" email sending, it's something we can add in future versions
-                TempData.SetStatusMessageModel(new StatusMessageModel
-                {
-                    Message = "Invoices successfully marked as paid", Severity = StatusMessageModel.StatusSeverity.Success
-                });
-                break;
-
             case "download":
                 var invoicesWithFile = invoices.Where(i => !string.IsNullOrWhiteSpace(i.InvoiceFilename)).ToList();
                 if (!invoicesWithFile.Any())
@@ -216,6 +200,65 @@ public class VendorPayInvoiceController(
                 return await invoicesDownloadHelper.Process(invoicesWithFile, HttpContext.Request.GetAbsoluteRootUri());
         }
 
+        return RedirectToAction(nameof(List), new { storeId = CurrentStore.Id });
+    }
+
+    private IActionResult NotSupported(string err)
+    {
+        TempData[WellKnownTempData.ErrorMessage] = err;
+        return RedirectToAction(nameof(List), new { storeId = CurrentStore.Id });
+    }
+
+    // The node lookup comes first and the invoices are loaded after it, so nothing waits
+    // between loading them and saving them. An invoice deleted in that last moment makes
+    // the save fail for all of them; that is reported like any other refusal, because an
+    // exception leaving plugin code makes BTCPay disable the plugin.
+    private async Task<IActionResult> markPaid(string[] selectedItems, string markPaidDate, string markPaidTxId)
+    {
+        if (!VendorPayMarkPaid.TryParseDate(markPaidDate, out var enteredAt))
+            return NotSupported("The paid date entered is not a date. No invoice was marked paid.");
+        if (!VendorPayMarkPaid.TryParseTxId(markPaidTxId, out var txId))
+            return NotSupported("The transaction ID entered is not 64 hexadecimal characters. No invoice was marked paid.");
+        if (VendorPayMarkPaid.IsInTheFuture(enteredAt, DateTimeOffset.UtcNow))
+            return NotSupported(VendorPayMarkPaid.FutureDateError);
+
+        var lookup = txId is null ? null : await transactionLookup.FindAsync(txId, HttpContext.RequestAborted);
+
+        await using var ctx = pluginDbContextFactory.CreateContext();
+        var alreadyRecorded = lookup?.Transaction is null
+            ? null
+            : await ctx.PayrollInvoices
+                .AsNoTracking()
+                .Where(a => a.TxnId == txId && !selectedItems.Contains(a.Id) && a.User.StoreId == CurrentStore.Id)
+                .ToListAsync();
+        var invoices = await ctx.PayrollInvoices
+            .Include(a => a.User)
+            .Where(a => selectedItems.Contains(a.Id) && a.User.StoreId == CurrentStore.Id)
+            .ToListAsync();
+
+        var result = VendorPayMarkPaid.Apply(invoices, enteredAt, DateTimeOffset.UtcNow, txId, lookup, alreadyRecorded);
+        if (result.Error is not null)
+            return NotSupported(result.Error);
+        try
+        {
+            await ctx.SaveChangesAsync();
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return NotSupported("A selected invoice was changed or deleted at the same moment. No invoice was marked paid; select them again.");
+        }
+
+        // Mark Paid doesn't trigger "paid" email sending, it's something we can add in future versions
+        var message = "Invoices successfully marked as paid";
+        if (result.AmountsRecorded)
+            message += $", with the amounts paid by transaction {txId}, read from your Bitcoin node";
+        if (result.Warnings.Count > 0)
+            message += ". " + string.Join(" ", result.Warnings);
+        TempData.SetStatusMessageModel(new StatusMessageModel
+        {
+            Message = message,
+            Severity = result.Warnings.Count > 0 ? StatusMessageModel.StatusSeverity.Warning : StatusMessageModel.StatusSeverity.Success
+        });
         return RedirectToAction(nameof(List), new { storeId = CurrentStore.Id });
     }
 

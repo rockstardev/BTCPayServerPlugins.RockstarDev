@@ -1,10 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.RegularExpressions;
 using BTCPayServer.Abstractions.Models;
 using BTCPayServer.Tests;
 using Microsoft.Playwright;
 using NBitcoin;
+using Newtonsoft.Json.Linq;
 using Xunit;
 
 namespace BTCPayServer.Plugins.Tests;
@@ -176,8 +179,7 @@ public class VendorPayPluginUITest : PlaywrightBaseTest
         await CreateVendorPayInvoice(destination);
 
         var firstRowCheckbox = Page.Locator("tbody tr.mass-action-row").First.Locator("input.mass-action-select");
-        await firstRowCheckbox.CheckAsync();
-        await Page.ClickAsync("#markpaid");
+        await MarkFirstInvoicePaid();
         await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Success);
 
         await firstRowCheckbox.CheckAsync();
@@ -189,6 +191,144 @@ public class VendorPayPluginUITest : PlaywrightBaseTest
 
         Assert.Contains("https://mempool.space/regtest/address/", emailMessage.Text);
         Assert.Contains(destination, emailMessage.Text);
+    }
+
+    // An unconfirmed payment is in the node's mempool, so Mark Paid with its txid
+    // records the amount the transaction sent and the time the node first saw it.
+    [Fact]
+    public async Task MarkPaid_WithUnconfirmedTransaction_RecordsAmountAndTime()
+    {
+        var (storeId, destination) = await SetUpStoreWithInvoice();
+        var sent = Money.Coins(0.00123456m);
+        var txId = (await ServerTester.ExplorerNode.SendToAddressAsync(destination, sent, cancellationToken: TestContext.Current.CancellationToken)).ToString();
+
+        await MarkFirstInvoicePaid(txId, "2020-01-01T00:00:00Z");
+
+        var alert = await (await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Success)).TextContentAsync();
+        Assert.Contains(txId, alert);
+        Assert.NotNull(await Page.Locator($"a[href='https://mempool.space/tx/{txId}']").ElementHandleAsync());
+
+        var row = (await VendorPayReportRow(storeId, txId))!;
+        Assert.Equal(sent.ToDecimal(MoneyUnit.BTC), row.PaymentAmount);
+        Assert.Equal("BTC", row.PaymentCurrency);
+        Assert.True(row.PaidInWallet);
+        // The mempool time wins over the date entered.
+        Assert.InRange(row.TransactionDate!.Value, DateTimeOffset.UtcNow.AddMinutes(-10), DateTimeOffset.UtcNow.AddMinutes(1));
+    }
+
+    // The regtest node runs without txindex, so once the payment confirms the node no
+    // longer has it: the txid and the date entered are recorded, and no amount.
+    [Fact]
+    public async Task MarkPaid_WithTransactionTheNodeLacks_RecordsTxIdAndEnteredDate()
+    {
+        var (storeId, destination) = await SetUpStoreWithInvoice();
+        var txId = (await ServerTester.ExplorerNode.SendToAddressAsync(destination, Money.Coins(0.0005m), cancellationToken: TestContext.Current.CancellationToken)).ToString();
+        await ServerTester.ExplorerNode.GenerateAsync(1, TestContext.Current.CancellationToken);
+
+        await MarkFirstInvoicePaid(txId, "2026-10-30T15:00:00Z");
+
+        var alert = await (await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Warning)).TextContentAsync();
+        Assert.Contains("does not have transaction", alert);
+
+        var row = (await VendorPayReportRow(storeId, txId))!;
+        Assert.Equal(new DateTimeOffset(2026, 10, 30, 15, 0, 0, TimeSpan.Zero), row.TransactionDate);
+        Assert.Null(row.PaymentAmount);
+        Assert.False(row.PaidInWallet);
+    }
+
+    // Submitted with Enter in the txid field: the refusal proves Enter reaches Mark
+    // Paid rather than the form's first button, Email Confirmation.
+    [Fact]
+    public async Task MarkPaid_WithTransactionPayingSomeoneElse_IsRefused()
+    {
+        var (storeId, _) = await SetUpStoreWithInvoice();
+        var elsewhere = new Key().GetAddress(ScriptPubKeyType.Segwit, Network.RegTest);
+        var txId = (await ServerTester.ExplorerNode.SendToAddressAsync(elsewhere, Money.Coins(0.0005m), cancellationToken: TestContext.Current.CancellationToken)).ToString();
+
+        await MarkFirstInvoicePaid(txId, null, pressEnter: true);
+
+        var alert = await (await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Error)).TextContentAsync();
+        Assert.Contains("pays nothing to", alert);
+        var stateCell = Page.Locator("tbody tr.mass-action-row").First.Locator("td").Nth(5);
+        Assert.DoesNotContain("Completed", await stateCell.TextContentAsync());
+        Assert.Null(await VendorPayReportRow(storeId, txId, required: false));
+    }
+
+    // Two invoices to one address, paid by one transaction and marked paid one at a time:
+    // the second finds the first already recorded for that transaction, so it is not given
+    // the same output again.
+    [Fact]
+    public async Task MarkPaid_SecondInvoiceOnAnAddressAlreadyRecordedForTheTransaction_RecordsNoAmount()
+    {
+        var (_, destination) = await SetUpStoreWithInvoice();
+        var txId = (await ServerTester.ExplorerNode.SendToAddressAsync(destination, Money.Coins(0.0005m), cancellationToken: TestContext.Current.CancellationToken)).ToString();
+
+        await MarkFirstInvoicePaid(txId);
+        Assert.Contains("with the amounts paid by transaction", await (await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Success)).TextContentAsync());
+
+        // The first invoice is completed, so the same destination is accepted again.
+        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { NameString = "Admin Upload Invoice" }).ClickAsync();
+        await CreateVendorPayInvoice(destination.ToString());
+
+        // The list is newest first.
+        await MarkFirstInvoicePaid(txId);
+        var alert = await (await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Warning)).TextContentAsync();
+        Assert.Contains("share a payout address", alert);
+        Assert.DoesNotContain("with the amounts paid by transaction", alert);
+    }
+
+    // Enter in the date picker's hour field is the picker's own "time entered" key, and
+    // the picker stores the hour typed only when it handles that key. Mark Paid must not
+    // be confirmed by it: the invoice would be dated at midnight, without the hour.
+    [Fact]
+    public async Task MarkPaid_EnterInThePickersTimeField_KeepsTheDialogOpen_AndTheHourTyped()
+    {
+        var (storeId, destination) = await SetUpStoreWithInvoice();
+        // A confirmed transaction the regtest node no longer has, so the date entered is the one recorded.
+        var txId = (await ServerTester.ExplorerNode.SendToAddressAsync(destination, Money.Coins(0.0005m), cancellationToken: TestContext.Current.CancellationToken)).ToString();
+        await ServerTester.ExplorerNode.GenerateAsync(1, TestContext.Current.CancellationToken);
+
+        await Page.Locator("tbody tr.mass-action-row").First.Locator("input.mass-action-select").CheckAsync();
+        var modal = Page.Locator("#MarkPaidModal");
+
+        // What a cancelled dialog held is gone when it is opened again.
+        await Page.ClickAsync("#markpaid");
+        await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await Page.FillAsync("#MarkPaidTxId", new string('a', 64));
+        await Page.EvaluateAsync("() => document.getElementById('MarkPaidDate')._flatpickr.setDate(new Date(2020, 0, 1), true)");
+        await modal.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Cancel" }).ClickAsync();
+        await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+
+        await Page.ClickAsync("#markpaid");
+        await modal.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        Assert.Equal("", await Page.InputValueAsync("#MarkPaidTxId"));
+        Assert.Equal("", await Page.EvaluateAsync<string>("() => document.getElementById('MarkPaidDate').value"));
+
+        await Page.FillAsync("#MarkPaidTxId", txId);
+        // A day picked on the calendar is that day at 00:00:00 local time.
+        await Page.EvaluateAsync("() => document.getElementById('MarkPaidDate')._flatpickr.setDate(new Date(2026, 9, 30), true)");
+        // Escape with the calendar open closes the calendar, not the dialog with what was typed in it.
+        await Page.ClickAsync("#MarkPaidModal input.flatdtpicker[type=text]");
+        var hour = Page.Locator("#MarkPaidModal .flatpickr-hour");
+        await hour.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        await Page.Keyboard.PressAsync("Escape");
+        await hour.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden });
+        // Bootstrap drops "show" the moment it starts hiding, before the fade that keeps the dialog visible a little longer.
+        Assert.True(await Page.EvaluateAsync<bool>("() => document.getElementById('MarkPaidModal').classList.contains('show')"));
+        Assert.Equal(txId, await Page.InputValueAsync("#MarkPaidTxId"));
+
+        await Page.ClickAsync("#MarkPaidModal input.flatdtpicker[type=text]");
+        await hour.FillAsync("15");
+        await hour.PressAsync("Enter");
+
+        var expected = await Page.EvaluateAsync<string>("() => new Date(2026, 9, 30, 15, 0, 0).toISOString()");
+        Assert.Equal(expected, await Page.EvaluateAsync<string>("() => document.getElementById('MarkPaidDate')?.value ?? 'the form was submitted'"));
+        Assert.True(await Page.Locator("#MarkPaidModal").IsVisibleAsync());
+
+        await Page.ClickAsync("#MarkPaidConfirm");
+        await FindAlertMessageAsync(StatusMessageModel.StatusSeverity.Warning);
+        var row = (await VendorPayReportRow(storeId, txId))!;
+        Assert.Equal(DateTimeOffset.Parse(expected, CultureInfo.InvariantCulture), row.TransactionDate);
     }
 
     [Fact]
@@ -1029,6 +1169,73 @@ public class VendorPayPluginUITest : PlaywrightBaseTest
         await Page.Locator("#Upload").ClickAsync();
         var invoiceCreationStatusText = (await FindAlertMessageAsync(expectedSeverity)).TextContentAsync();
         Assert.Equal("Invoice uploaded successfully", (await invoiceCreationStatusText)?.Trim());
+    }
+
+    // A fresh admin and store with one Vendor Pay invoice to a fresh address, so no
+    // other test's payment can match it. Leaves the browser on the invoice list.
+    private async Task<(string StoreId, BitcoinAddress Destination)> SetUpStoreWithInvoice()
+    {
+        await InitializePlaywright(ServerTester);
+        var user = ServerTester.NewAccount();
+        await user.GrantAccessAsync();
+        await user.MakeAdmin();
+        await GoToUrl("/login");
+        await LogIn(user.RegisterDetails.Email, user.RegisterDetails.Password);
+        await GoToUrl($"/plugins/{user.StoreId}/vendorpay/users/list");
+        await CreateVendorPayUser();
+        await GoToUrl($"/plugins/{user.StoreId}/vendorpay/list");
+        await MakeInvoiceFileUploadOptional();
+        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { NameString = "Admin Upload Invoice" }).ClickAsync();
+        var destination = new Key().GetAddress(ScriptPubKeyType.Segwit, Network.RegTest);
+        await CreateVendorPayInvoice(destination.ToString());
+        return (user.StoreId, destination);
+    }
+
+    // Selects the first invoice on the list and confirms Mark Paid with the given
+    // txid and paid date (an ISO 8601 instant), each left empty when null. With
+    // pressEnter, confirms by Enter in the txid field instead of the button.
+    private async Task MarkFirstInvoicePaid(string? txId = null, string? paidOn = null, bool pressEnter = false)
+    {
+        await Page.Locator("tbody tr.mass-action-row").First.Locator("input.mass-action-select").CheckAsync();
+        await Page.ClickAsync("#markpaid");
+        await Page.Locator("#MarkPaidModal").WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });
+        if (paidOn is not null)
+            await Page.EvaluateAsync("d => document.getElementById('MarkPaidDate')._flatpickr.setDate(d, true)", paidOn);
+        if (txId is not null)
+            await Page.FillAsync("#MarkPaidTxId", txId);
+        if (pressEnter)
+            await Page.PressAsync("#MarkPaidTxId", "Enter");
+        else
+            await Page.ClickAsync("#MarkPaidConfirm");
+    }
+
+    private record ReportRow(DateTimeOffset? TransactionDate, decimal? PaymentAmount, string? PaymentCurrency, bool PaidInWallet);
+
+    // The Vendor Pay report row for txId, read from the JSON the Reporting page loads.
+    private async Task<ReportRow?> VendorPayReportRow(string storeId, string txId, bool required = true)
+    {
+        var response = await Page.APIRequest.PostAsync(Link($"/stores/{storeId}/reports"), new APIRequestContextOptions
+        {
+            Headers = new Dictionary<string, string> { ["Accept"] = "application/json", ["Content-Type"] = "application/json" },
+            Data = "{\"viewName\":\"Vendor Pay\"}"
+        });
+        Assert.True(response.Ok, $"Report request failed with {response.Status}");
+        var report = JObject.Parse(await response.TextAsync());
+        var fields = report["fields"]!.Select(f => (string)f["name"]!).ToList();
+        var row = report["data"]!.Cast<JArray>().FirstOrDefault(r => (string?)r[fields.IndexOf("TransactionId")] == txId);
+        if (row is null)
+        {
+            Assert.False(required, $"No Vendor Pay report row has TransactionId {txId}");
+            return null;
+        }
+
+        var date = row[fields.IndexOf("TransactionDate")];
+        var amount = row[fields.IndexOf("PaymentAmount")];
+        return new ReportRow(
+            date.Type == JTokenType.Null ? null : date.ToObject<DateTimeOffset>(),
+            amount.Type == JTokenType.Null ? null : decimal.Parse((string)amount["v"]!, CultureInfo.InvariantCulture),
+            (string?)row[fields.IndexOf("PaymentCurrency")],
+            (bool)row[fields.IndexOf("PaidInWallet")]);
     }
 
     private async Task MakeInvoiceFileUploadOptional()
