@@ -111,11 +111,9 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         var settledHeading = await frame.InnerTextAsync("#settled h4");
         Assert.Contains(" - CASH", settledHeading);
 
-        // Switch language and ensure heading remains annotated
-        await frame.SelectOptionAsync("#DefaultLang", "it-IT");
-        await frame.WaitForTimeoutAsync(100); // Wait for i18n to update and script to re-append
-        settledHeading = await frame.InnerTextAsync("#settled h4");
-        Assert.Contains(" - CASH", settledHeading);
+        // Checkout no longer has a language selector; verify the annotation survives a reload.
+        await frame.GotoAsync(frame.Url);
+        await Assertions.Expect(frame.Locator("#settled h4")).ToContainTextAsync(" - CASH");
 
         // Verify invoice is now settled
         invoice = await ServerTester.PayTester.InvoiceRepository.GetInvoice(invoiceId);

@@ -132,8 +132,9 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-        await Page.FillAsync("input[placeholder='user@example.com']", restrictedUserEmail);
+        await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.Locator("#Role").First.SelectOptionAsync(customRoleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
@@ -229,8 +230,9 @@ public class PluginPermissionUITest : PlaywrightBaseTest
 
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-        await Page.FillAsync("input[placeholder='user@example.com']", restrictedUserEmail);
+        await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.Locator("#Role").First.SelectOptionAsync(customRoleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
@@ -628,8 +630,9 @@ public class PluginPermissionUITest : PlaywrightBaseTest
 
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-        await Page.FillAsync("input[placeholder='user@example.com']", email);
+        await Page.FillAsync("#Email", email);
         await Page.Locator("#Role").First.SelectOptionAsync(roleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         TestLogs.LogInformation($"Assigned '{email}' to store with role '{roleName}'");
