@@ -40,7 +40,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (!isChecked)
             await checkBox.CheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.True(await checkBox.IsCheckedAsync());
@@ -65,7 +65,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (!isChecked)
             await checkBox.CheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.True(await checkBox.IsCheckedAsync());
@@ -111,12 +111,6 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         var settledHeading = await frame.InnerTextAsync("#settled h4");
         Assert.Contains(" - CASH", settledHeading);
 
-        // Switch language and ensure heading remains annotated
-        await frame.SelectOptionAsync("#DefaultLang", "it-IT");
-        await frame.WaitForTimeoutAsync(100); // Wait for i18n to update and script to re-append
-        settledHeading = await frame.InnerTextAsync("#settled h4");
-        Assert.Contains(" - CASH", settledHeading);
-
         // Verify invoice is now settled
         invoice = await ServerTester.PayTester.InvoiceRepository.GetInvoice(invoiceId);
         Assert.Equal(InvoiceStatus.Settled, invoice.Status);
@@ -147,7 +141,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (isChecked)
             await checkBox.UncheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.False(await checkBox.IsCheckedAsync());

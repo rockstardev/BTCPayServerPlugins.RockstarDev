@@ -11,6 +11,7 @@ using BTCPayServer.RockstarDev.Plugins.VendorPay.Data;
 using BTCPayServer.RockstarDev.Plugins.VendorPay.Data.Models;
 using BTCPayServer.Services;
 using BTCPayServer.Services.Stores;
+using MailKit;
 using Microsoft.Extensions.Logging;
 using MimeKit;
 using NBitcoin;
@@ -51,7 +52,7 @@ public class EmailService(
                     message.Subject = recipient.Subject;
                     message.Body = new TextPart("plain") { Text = recipient.MessageText };
                     var response = await client.SendAsync(message);
-                    eventAggregator.Publish(new EmailSentEvent(response, message));
+                    eventAggregator.Publish(new EmailSentEvent(response.ResponseText, message));
                 }
                 catch (Exception ex)
                 {

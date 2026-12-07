@@ -32,7 +32,9 @@ public class ConfigurablePluginTestFixture : IDisposable
             Environment.SetEnvironmentVariable("BTCPAY_WALLETSWEEPER_INTERVAL", "1");
 
             var testDir = Path.Combine(Directory.GetCurrentDirectory(), _testDirName);
-            ServerTester = testInstance.CreateServerTester(testDir, _useNewDb);
+            // This server belongs to the whole collection, not its first test.
+            // Allow more than the CI collection's 15-minute limit; Dispose owns cleanup.
+            ServerTester = testInstance.CreateServerTester(testDir, _useNewDb, timeout: TimeSpan.FromMinutes(30));
             ServerTester.PayTester.LoadPluginsInDefaultAssemblyContext = false;
             ServerTester.StartAsync().GetAwaiter().GetResult();
         }

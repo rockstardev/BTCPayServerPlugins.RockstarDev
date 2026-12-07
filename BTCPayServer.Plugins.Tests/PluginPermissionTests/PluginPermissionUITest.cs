@@ -106,7 +106,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
             await vendorPayCheckbox.UncheckAsync();
         }
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         TestLogs.LogInformation($"Created custom role: {customRoleName}");
@@ -123,7 +123,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.FillAsync("#Password", restrictedUserPassword);
         await Page.FillAsync("#ConfirmPassword", restrictedUserPassword);
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         TestLogs.LogInformation($"Created server user: {restrictedUserEmail}");
@@ -132,8 +132,9 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
-        await Page.FillAsync("input[placeholder='user@example.com']", restrictedUserEmail);
+        await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.Locator("#Role").First.SelectOptionAsync(customRoleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
@@ -212,7 +213,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await invoicesManageCheckbox.CheckAsync();
         await invoicesManageCheckbox.DispatchEventAsync("change");
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         // Create a regular user and assign the custom role
@@ -224,13 +225,14 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.FillAsync("#Password", restrictedUserPassword);
         await Page.FillAsync("#ConfirmPassword", restrictedUserPassword);
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-        await Page.FillAsync("input[placeholder='user@example.com']", restrictedUserEmail);
+        await Page.FillAsync("#Email", restrictedUserEmail);
         await Page.Locator("#Role").First.SelectOptionAsync(customRoleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
@@ -381,7 +383,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         var selectedOptions = await selectElement.EvaluateAsync<string[]>("el => Array.from(el.selectedOptions).map(o => o.value)");
         Assert.Contains(VendorPayAdminPolicy, selectedOptions);
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         TestLogs.LogInformation($"Created role with VendorPay permission: {customRoleName}");
@@ -456,7 +458,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         Assert.True(isChecked, "VendorPay permission should be checkable");
 
         // Save the role
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         TestLogs.LogInformation($"Created store role with VendorPay permission: {customRoleName}");
@@ -610,7 +612,7 @@ public class PluginPermissionUITest : PlaywrightBaseTest
             await cb.DispatchEventAsync("change");
         }
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         TestLogs.LogInformation($"Created role '{roleName}' with policies: {string.Join(", ", policies)}");
 
@@ -623,13 +625,14 @@ public class PluginPermissionUITest : PlaywrightBaseTest
         await Page.FillAsync("#Email", email);
         await Page.FillAsync("#Password", password);
         await Page.FillAsync("#ConfirmPassword", password);
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.Locator("#page-primary").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         await GoToUrl($"/stores/{storeId}/users");
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-        await Page.FillAsync("input[placeholder='user@example.com']", email);
+        await Page.FillAsync("#Email", email);
         await Page.Locator("#Role").First.SelectOptionAsync(roleName);
+        await Page.Locator("#RequireInvitation").UncheckAsync();
         await Page.Locator("button#AddUser").ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         TestLogs.LogInformation($"Assigned '{email}' to store with role '{roleName}'");

@@ -33,7 +33,7 @@ public class OfflinePaymentsPluginUITest : PlaywrightBaseTest
         await Page.Locator("#AccountNumber").FillAsync("987654321");
         await Page.Locator("#ReferenceTemplate").FillAsync("Invoice {InvoiceId}");
         await Page.Locator("#EstimatedSettlementTime").FillAsync("1-3 business days");
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await FindAlertMessageAsync();
     }
 
@@ -76,7 +76,7 @@ public class OfflinePaymentsPluginUITest : PlaywrightBaseTest
         await GoToUrl($"/plugins/{user.StoreId}/offline-payments/create");
         await Page.Locator("#MethodId").SelectOptionAsync("ACH");
         await Page.Locator("#DisplayName").FillAsync("ACH Duplicate");
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         var error = Page.Locator(".text-danger");
         Assert.True(await error.CountAsync() > 0);
     }
@@ -257,12 +257,12 @@ public class OfflinePaymentsPluginUITest : PlaywrightBaseTest
         if (isChecked)
             await toggle.UncheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await FindAlertMessageAsync();
         toggle = Page.Locator("#IsEnabled");
         Assert.False(await toggle.IsCheckedAsync());
         await toggle.CheckAsync();
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await FindAlertMessageAsync();
         toggle = Page.Locator("#IsEnabled");
         Assert.True(await toggle.IsCheckedAsync());
@@ -302,7 +302,7 @@ public class OfflinePaymentsPluginUITest : PlaywrightBaseTest
         if (await toggle.IsCheckedAsync())
             await toggle.UncheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await FindAlertMessageAsync();
         var invoiceId = await CreateInvoice(user.StoreId, 10m, "USD");
         await GoToUrl($"tests/index.html?invoice={invoiceId}");

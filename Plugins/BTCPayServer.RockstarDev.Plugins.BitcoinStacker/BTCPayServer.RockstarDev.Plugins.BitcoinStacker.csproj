@@ -39,14 +39,6 @@
     </Target>
     -->
 
-    <ItemGroup Condition="'$(Configuration)' != 'Release'">
-        <PackageReference Include="Microsoft.CodeAnalysis.Common" Version="5.3.0"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.3.0"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.3.0"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.3.0"/>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.8"/>
-        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.2"/>
-    </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer\BTCPayServer.csproj"/>
@@ -69,4 +61,9 @@
         </ItemGroup>
         <Copy SourceFiles="@(StripeNetFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true"/>
     </Target>
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0"/>
+        <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15"/>
+    </ItemGroup>
 </Project>
