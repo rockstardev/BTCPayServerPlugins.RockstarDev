@@ -472,7 +472,7 @@ public class VendorPayPluginUITest : PlaywrightBaseTest
         await Page.FillAsync("#EmailUploaderOnInvoiceUploadedBody", "Hello {VendorName},\n\nThank you for uploading your invoice.\n\nInvoice ID: {InvoiceId}\nAmount: {Amount} {Currency}\n\nThank you,\n{StoreName}");
         
         // Save settings
-        await Page.ClickAsync("button[type='submit']");
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save Changes", Exact = true }).ClickAsync();
         await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
 
         // Upload second invoice and verify email is sent

@@ -40,7 +40,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (!isChecked)
             await checkBox.CheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.True(await checkBox.IsCheckedAsync());
@@ -65,7 +65,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (!isChecked)
             await checkBox.CheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.True(await checkBox.IsCheckedAsync());
@@ -147,7 +147,7 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         if (isChecked)
             await checkBox.UncheckAsync();
 
-        await Page.Locator("button[type='submit']").ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         checkBox = await Page.QuerySelectorAsync(checkboxSelector);
         Assert.NotNull(checkBox);
         Assert.False(await checkBox.IsCheckedAsync());
