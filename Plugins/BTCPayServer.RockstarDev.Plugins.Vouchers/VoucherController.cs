@@ -164,7 +164,6 @@ public class VoucherController : Controller
             DefaultTaxRate = appSettings.DefaultTaxRate,
             AppId = app.Id,
             StoreId = store.Id,
-            HtmlLang = appSettings.HtmlLang,
             HtmlMetaTags = appSettings.HtmlMetaTags,
             Description = appSettings.Description,
         });
