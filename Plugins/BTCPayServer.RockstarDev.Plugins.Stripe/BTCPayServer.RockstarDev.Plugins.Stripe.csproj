@@ -53,7 +53,7 @@
         </ItemGroup>
         <Copy SourceFiles="@(StripeNetFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true"/>
     </Target>
-    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0"/>
         <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15"/>

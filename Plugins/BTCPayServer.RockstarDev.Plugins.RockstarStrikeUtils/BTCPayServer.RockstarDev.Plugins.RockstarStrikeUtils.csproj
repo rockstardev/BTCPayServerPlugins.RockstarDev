@@ -70,7 +70,7 @@
         <UpToDateCheckInput Remove="Views\ExchangeOrder\Index.cshtml"/>
         <UpToDateCheckInput Remove="Views\ExchangeOrder\Settings.cshtml"/>
     </ItemGroup>
-    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <ItemGroup>
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0"/>
         <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15"/>
