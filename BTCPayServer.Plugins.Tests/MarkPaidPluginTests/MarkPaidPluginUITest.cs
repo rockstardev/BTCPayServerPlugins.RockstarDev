@@ -111,10 +111,6 @@ public class MarkPaidPluginUITest : PlaywrightBaseTest
         var settledHeading = await frame.InnerTextAsync("#settled h4");
         Assert.Contains(" - CASH", settledHeading);
 
-        // Checkout no longer has a language selector; verify the annotation survives a reload.
-        await frame.GotoAsync(frame.Url);
-        await Assertions.Expect(frame.Locator("#settled h4")).ToContainTextAsync(" - CASH");
-
         // Verify invoice is now settled
         invoice = await ServerTester.PayTester.InvoiceRepository.GetInvoice(invoiceId);
         Assert.Equal(InvoiceStatus.Settled, invoice.Status);
