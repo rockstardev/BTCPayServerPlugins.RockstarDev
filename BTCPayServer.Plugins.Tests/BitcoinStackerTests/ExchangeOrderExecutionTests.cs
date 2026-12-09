@@ -73,7 +73,8 @@ public class ExchangeOrderExecutionTests
             if (deposit)
                 Assert.False(await ExchangeOrderExecution.CreateDeposit(db, order, f.Client, Guid.NewGuid(), default));
             else
-                Assert.False(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
+                // The execution response was lost, but GET confirms this exact quote completed.
+                Assert.True(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
         }
         await using var retry = f.Context();
         var retryOrder = await retry.ExchangeOrders.SingleAsync();
@@ -96,6 +97,22 @@ public class ExchangeOrderExecutionTests
         Assert.True(await ExchangeOrderExecution.CreateDeposit(first, firstOrder, f.Client, Guid.NewGuid(), default));
         Assert.Equal(1, f.Http.Deposits);
         Assert.Equal(0, f.Http.Quotes);
+    }
+
+    [Fact]
+    public async Task ManualCentPrecisionIsSavedWhenTheOrderIsClaimed()
+    {
+        using var f = new Fixture();
+        await f.Seed(DbExchangeOrder.States.Created);
+        await using var db = f.Context();
+        var order = await db.ExchangeOrders.SingleAsync();
+        order.Amount = 100.129m;
+        await db.SaveChangesAsync();
+        order.Amount = Math.Truncate(order.Amount * 100) / 100;
+        Assert.True(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
+        await using var read = f.Context();
+        Assert.Equal(100.12m, (await read.ExchangeOrders.SingleAsync()).Amount);
+        Assert.Equal(1, f.Http.Executions);
     }
 
     [Fact]

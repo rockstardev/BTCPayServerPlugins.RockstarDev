@@ -23,8 +23,9 @@ public static class ExchangeOrderExecution
             (submitting == DbExchangeOrder.States.DepositSubmitting && order.State != DbExchangeOrder.States.Created))
             return false;
 
+        var originalAmount = db.Entry(order).Property(a => a.Amount).OriginalValue;
         var candidates = db.ExchangeOrders.Where(a => a.Id == order.Id && a.StoreId == order.StoreId &&
-            a.State == order.State && a.Amount == order.Amount && a.Operation == order.Operation);
+            a.State == order.State && a.Amount == originalAmount && a.Operation == order.Operation);
 
         // Older releases logged intent but left the order eligible after a lost response/save.
         // Such an order cannot safely acquire its first idempotency key after upgrading.
@@ -41,7 +42,8 @@ public static class ExchangeOrderExecution
         // This compare-and-set is committed BEFORE any remote operation. Concurrent workers,
         // manual clicks and restarts cannot claim it again, even if the later SaveChanges fails.
         var claimed = await candidates.Where(_ => !priorAttempt.Any())
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, submitting), cancellationToken) == 1;
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, submitting)
+                .SetProperty(a => a.Amount, order.Amount), cancellationToken) == 1;
         await db.Entry(order).ReloadAsync(cancellationToken);
         return claimed;
     }
@@ -111,24 +113,24 @@ public static class ExchangeOrderExecution
         await db.SaveChangesAsync(cancellationToken);
 
         // 202 means accepted, not completed. An ambiguous response can also be reconciled.
-        await RefreshConversion(db, order, client, cancellationToken);
-        return response.IsSuccessStatusCode;
+        var confirmedState = await RefreshConversion(db, order, client, cancellationToken);
+        return response.IsSuccessStatusCode || confirmedState is CurrencyExchangeState.Pending or CurrencyExchangeState.Completed;
     }
 
-    public static async Task RefreshConversion(PluginDbContext db, DbExchangeOrder order,
+    public static async Task<CurrencyExchangeState?> RefreshConversion(PluginDbContext db, DbExchangeOrder order,
         StrikeClient client, CancellationToken cancellationToken)
     {
         if (order.State != DbExchangeOrder.States.ConversionSubmitting)
-            return;
+            return null;
         var quoteId = await db.ExchangeOrderLogs
             .Where(l => l.ExchangeOrderId == order.Id && l.Event == DbExchangeOrderLog.Events.ExecutingExchange && l.Parameter != null)
             .Select(l => l.Parameter).SingleOrDefaultAsync(cancellationToken);
         if (!Guid.TryParse(quoteId, out var id))
-            return;
+            return null;
 
         var quote = await client.CurrencyExchanges.GetQuote(id);
         if (!quote.IsSuccessStatusCode)
-            return;
+            return null;
         if (quote.State == CurrencyExchangeState.Completed)
         {
             order.TargetAmount = quote.Target.Amount;
@@ -138,7 +140,8 @@ public static class ExchangeOrderExecution
         else if (quote.State == CurrencyExchangeState.Failed)
             order.State = DbExchangeOrder.States.Error;
         else
-            return;
+            return quote.State;
         await db.SaveChangesAsync(cancellationToken);
+        return quote.State;
     }
 }
