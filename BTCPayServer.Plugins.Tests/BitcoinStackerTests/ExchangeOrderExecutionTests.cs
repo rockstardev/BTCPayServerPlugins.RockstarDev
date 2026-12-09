@@ -99,6 +99,22 @@ public class ExchangeOrderExecutionTests
     }
 
     [Fact]
+    public async Task ManualCentPrecisionIsSavedWhenTheOrderIsClaimed()
+    {
+        using var f = new Fixture();
+        await f.Seed(DbExchangeOrder.States.Created);
+        await using var db = f.Context();
+        var order = await db.ExchangeOrders.SingleAsync();
+        order.Amount = 100.129m;
+        await db.SaveChangesAsync();
+        order.Amount = Math.Truncate(order.Amount * 100) / 100;
+        Assert.True(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
+        await using var read = f.Context();
+        Assert.Equal(100.12m, (await read.ExchangeOrders.SingleAsync()).Amount);
+        Assert.Equal(1, f.Http.Executions);
+    }
+
+    [Fact]
     public async Task QuoteMustBeDurableBeforeExecution()
     {
         using var f = new Fixture();

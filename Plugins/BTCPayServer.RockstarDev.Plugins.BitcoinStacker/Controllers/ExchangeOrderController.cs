@@ -180,6 +180,9 @@ public class ExchangeOrderController(
             return RedirectToAction(nameof(Index), new { StoreId });
         }
 
+        // Persist the same cent precision as the manual conversion before claiming it.
+        order.Amount = Math.Truncate(order.Amount * 100) / 100;
+
         var store = db.SettingFetch(StoreId, DbSettingKeys.ExchangeOrderSettings);
         var settings = SettingsViewModel.FromDbSettings(store);
 
@@ -190,7 +193,7 @@ public class ExchangeOrderController(
 
         TempData[submitted ? WellKnownTempData.SuccessMessage : WellKnownTempData.ErrorMessage] = submitted
             ? $"Exchange Order {id} was submitted. Run the heartbeat to refresh its status."
-            : $"Exchange Order {id} was not submitted. Check its logs and status in Strike before creating another order.";
+            : $"Exchange Order {id} could not be confirmed. Check its logs and status in Strike before creating another order.";
 
         return RedirectToAction(nameof(Index), new { StoreId });
     }

@@ -23,8 +23,9 @@ public static class ExchangeOrderExecution
             (submitting == DbExchangeOrder.States.DepositSubmitting && order.State != DbExchangeOrder.States.Created))
             return false;
 
+        var originalAmount = db.Entry(order).Property(a => a.Amount).OriginalValue;
         var candidates = db.ExchangeOrders.Where(a => a.Id == order.Id && a.StoreId == order.StoreId &&
-            a.State == order.State && a.Amount == order.Amount && a.Operation == order.Operation);
+            a.State == order.State && a.Amount == originalAmount && a.Operation == order.Operation);
 
         // Older releases logged intent but left the order eligible after a lost response/save.
         // Such an order cannot safely acquire its first idempotency key after upgrading.
@@ -41,7 +42,8 @@ public static class ExchangeOrderExecution
         // This compare-and-set is committed BEFORE any remote operation. Concurrent workers,
         // manual clicks and restarts cannot claim it again, even if the later SaveChanges fails.
         var claimed = await candidates.Where(_ => !priorAttempt.Any())
-            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, submitting), cancellationToken) == 1;
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, submitting)
+                .SetProperty(a => a.Amount, order.Amount), cancellationToken) == 1;
         await db.Entry(order).ReloadAsync(cancellationToken);
         return claimed;
     }
