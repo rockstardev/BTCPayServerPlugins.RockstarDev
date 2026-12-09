@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +13,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Strike.Client;
-using Strike.Client.CurrencyExchanges;
 using Strike.Client.Deposits;
 using Strike.Client.Models;
 
@@ -173,31 +171,15 @@ public class ExchangeOrderHeartbeatService(
             var strikeClient = strikeClientFactory.InitClient(settings.StrikeApiKey);
 
             foreach (var order in orders)
-            {
-                var req = new DepositReq
-                {
-                    PaymentMethodId = settings.StrikePaymentMethodId,
-                    Amount = order.Amount.ToString(CultureInfo.InvariantCulture),
-                    Fee = FeePolicy.Exclusive
-                };
-                db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.CreatingDeposit, req);
-                await db.SaveChangesAsync(cancellationToken);
+                await ExchangeOrderExecution.CreateDeposit(db, order, strikeClient, settings.StrikePaymentMethodId,
+                    cancellationToken);
 
-                var resp = await strikeClient.Deposits.Create(req);
-                if (resp.IsSuccessStatusCode)
-                {
-                    order.State = DbExchangeOrder.States.DepositWaiting;
-                    order.DepositId = resp.Id.ToString();
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.DepositCreated, resp, resp.Id.ToString());
-                }
-                else
-                {
-                    order.State = DbExchangeOrder.States.Error;
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, resp);
-                }
-
-                await db.SaveChangesAsync(cancellationToken);
-            }
+            // Read back submitted quotes; never execute a new quote to recover an uncertain purchase.
+            var submittedOrders = await db.ExchangeOrders
+                .Where(a => a.StoreId == ppe.StoreId && a.State == DbExchangeOrder.States.ConversionSubmitting)
+                .ToListAsync(cancellationToken);
+            foreach (var order in submittedOrders)
+                await ExchangeOrderExecution.RefreshConversion(db, order, strikeClient, cancellationToken);
 
             // check balance and if it increased execute purchase immediately
             await Task.Delay(10000, cancellationToken).WaitAsync(cancellationToken);
@@ -223,9 +205,7 @@ public class ExchangeOrderHeartbeatService(
 
                 if (!resp.IsSuccessStatusCode)
                 {
-                    order.State = DbExchangeOrder.States.Error;
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, resp);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await ExchangeOrderExecution.MarkDepositError(db, order, resp, cancellationToken);
 
                     // exiting the loop
                     continue;
@@ -247,9 +227,7 @@ public class ExchangeOrderHeartbeatService(
                     // Failed and Reversed deposits will also end up here
                     // TODO: If deposit failed, initiate it again
 
-                    order.State = DbExchangeOrder.States.Error;
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, resp);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await ExchangeOrderExecution.MarkDepositError(db, order, resp, cancellationToken);
                 }
             }
 
@@ -279,55 +257,9 @@ public class ExchangeOrderHeartbeatService(
         }
     }
 
-    public static async Task<bool> ExecuteConversionOrder(PluginDbContext db, DbExchangeOrder order,
-        StrikeClient strikeClient, CancellationToken cancellationToken)
-    {
-        var req = new CurrencyExchangeQuoteReq
-        {
-            Buy = Currency.Btc,
-            Sell = Currency.Usd,
-            Amount = new MoneyWithFee
-            {
-                Currency = Currency.Usd,
-                Amount = order.Amount,
-                FeePolicy = FeePolicy.Inclusive
-            }
-        };
-        db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.ExecutingExchange, req);
-        await db.SaveChangesAsync(cancellationToken);
-
-        //
-        var exchangeResp = await strikeClient.CurrencyExchanges.CreateQuote(req);
-        if (!exchangeResp.IsSuccessStatusCode)
-        {
-            order.State = DbExchangeOrder.States.Error;
-            db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, exchangeResp);
-            await db.SaveChangesAsync(cancellationToken);
-
-            // exiting the loop
-            return false;
-        }
-
-        var executeQuoteResp = await strikeClient.CurrencyExchanges.ExecuteQuote(exchangeResp.Id);
-        if (!executeQuoteResp.IsSuccessStatusCode)
-        {
-            order.State = DbExchangeOrder.States.Error;
-            db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, executeQuoteResp);
-            await db.SaveChangesAsync(cancellationToken);
-
-            // exiting the loop
-            return false;
-        }
-
-        db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.ExecutingExchange, exchangeResp, exchangeResp.Id.ToString());
-        order.TargetAmount = exchangeResp.Target.Amount;
-        order.ConversionRate = Math.Round(1 / exchangeResp.ConversionRate.Amount, 2);
-        order.State = DbExchangeOrder.States.Completed;
-        db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.ExchangeExecuted, executeQuoteResp);
-        await db.SaveChangesAsync(cancellationToken);
-
-        return true;
-    }
+    public static Task<bool> ExecuteConversionOrder(PluginDbContext db, DbExchangeOrder order,
+        StrikeClient strikeClient, CancellationToken cancellationToken) =>
+        ExchangeOrderExecution.Convert(db, order, strikeClient, cancellationToken);
 
     public class PeriodProcessEvent
     {

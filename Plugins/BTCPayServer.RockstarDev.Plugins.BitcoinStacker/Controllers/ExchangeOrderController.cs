@@ -132,9 +132,9 @@ public class ExchangeOrderController(
     [HttpPost("ClearDelayUntil")]
     public async Task<IActionResult> ClearDelayUntilPost(Guid id)
     {
-        var db = pluginDbContextFactory.CreateContext();
+        await using var db = pluginDbContextFactory.CreateContext();
 
-        var order = db.ExchangeOrders.Single(a => a.Id == id);
+        var order = db.ExchangeOrders.Single(a => a.Id == id && a.StoreId == StoreId);
         order.DelayUntil = null;
         await db.SaveChangesAsync();
 
@@ -147,27 +147,19 @@ public class ExchangeOrderController(
     // IndexLogs
     [HttpPost("SwitchState")]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SwitchState(Guid id, DbExchangeOrder.States state)
+    public IActionResult SwitchState(Guid id, DbExchangeOrder.States state)
     {
-        var db = pluginDbContextFactory.CreateContext();
-
-        var order = db.ExchangeOrders.Single(a => a.Id == id);
-        order.State = state;
-        await db.SaveChangesAsync();
-
-        TempData[WellKnownTempData.SuccessMessage] =
-            $"State of Exchange Order {id} has been updated to {state}";
-
-        return RedirectToAction(nameof(Index), new { StoreId });
+        // Keep old forms from resetting an already submitted financial operation.
+        return BadRequest("Order states cannot be reset. Check the order in Strike before creating another order.");
     }
 
 
     [HttpPost("AddDelay")]
     public async Task<IActionResult> AddDelay(Guid id)
     {
-        var db = pluginDbContextFactory.CreateContext();
+        await using var db = pluginDbContextFactory.CreateContext();
 
-        var order = db.ExchangeOrders.Single(a => a.Id == id);
+        var order = db.ExchangeOrders.Single(a => a.Id == id && a.StoreId == StoreId);
         order.DelayUntil = ExchangeOrderHeartbeatService.DELAY_UNTIL;
         await db.SaveChangesAsync();
 
@@ -182,24 +174,26 @@ public class ExchangeOrderController(
     {
         await using var db = pluginDbContextFactory.CreateContext();
         var order = db.ExchangeOrders.Single(a => a.Id == id && a.StoreId == StoreId);
-        if (order.State == DbExchangeOrder.States.Completed)
+        if (order.State is not (DbExchangeOrder.States.Created or DbExchangeOrder.States.DepositWaiting))
         {
-            TempData[WellKnownTempData.ErrorMessage] = $"Exchange Order {id} is already completed";
+            TempData[WellKnownTempData.ErrorMessage] = $"Exchange Order {id} cannot be retried. Check its status in Strike.";
             return RedirectToAction(nameof(Index), new { StoreId });
         }
 
-        // trimming to 2 decimal places
+        // Persist the same cent precision as the manual conversion before claiming it.
         order.Amount = Math.Truncate(order.Amount * 100) / 100;
 
         var store = db.SettingFetch(StoreId, DbSettingKeys.ExchangeOrderSettings);
         var settings = SettingsViewModel.FromDbSettings(store);
 
         var strikeClient = strikeClientFactory.InitClient(settings.StrikeApiKey);
-        await ExchangeOrderHeartbeatService.ExecuteConversionOrder(db, order, strikeClient, CancellationToken.None);
+        var submitted = await ExchangeOrderHeartbeatService.ExecuteConversionOrder(db, order, strikeClient, CancellationToken.None);
         await ExchangeOrderHeartbeatService.UpdateStrikeCache(db, order.StoreId, strikeClient,
             CancellationToken.None);
 
-        TempData[WellKnownTempData.SuccessMessage] = $"Exchange Order {id} has been forced";
+        TempData[submitted ? WellKnownTempData.SuccessMessage : WellKnownTempData.ErrorMessage] = submitted
+            ? $"Exchange Order {id} was submitted. Run the heartbeat to refresh its status."
+            : $"Exchange Order {id} could not be confirmed. Check its logs and status in Strike before creating another order.";
 
         return RedirectToAction(nameof(Index), new { StoreId });
     }

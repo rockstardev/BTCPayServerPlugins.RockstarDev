@@ -25,7 +25,11 @@ public class DbExchangeOrder
         Created,
         DepositWaiting,
         Completed,
-        Error
+        Error,
+        // Append only: existing values are stored as integers.
+        DepositSubmitting,
+        ConversionSubmitting,
+        ReviewRequired
     }
 
     public Guid Id { get; set; }

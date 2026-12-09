@@ -12,32 +12,13 @@
 <div class="sticky-header d-sm-flex align-items-center justify-content-between">
     <h2 class="mb-0">@ViewData["Title"]</h2>
     <div class="d-flex gap-3 mt-3 mt-sm-0">
-        @if (Model.Item.State != DbExchangeOrder.States.Completed)
-        {
-            <div class="dropdown">
-                <button id="StatusOptionsToggle"
-                        class="btn btn-secondary dropdown-toggle dropdown-toggle-custom-caret" type="button"
-                        data-bs-toggle="dropdown" aria-expanded="false">
-                    <span>Switch State</span>
-                </button>
-                <div class="dropdown-menu" aria-labelledby="StatusOptionsToggle">
-                    @foreach (var item in Enum.GetNames(typeof(DbExchangeOrder.States)))
-                    {
-                        <form asp-action="SwitchState" asp-route-state="@item" asp-route-id="@Model.Item.Id" asp-route-storeId="@storeId" method="post">
-                            <button type="submit" class="dropdown-item">@item</button>
-                        </form>
-                    }
-                </div>
-            </div>
-        }
-
         <form id="AddDelayForm" asp-controller="ExchangeOrder" asp-action="AddDelay" asp-route-storeId="@storeId" asp-route-id="@Model.Item.Id"
               method="post" style="display:none;"></form>
         <a href="#" class="btn btn-primary" onclick="event.preventDefault(); document.getElementById('AddDelayForm').submit();">
             Add Delay
         </a>
 
-        @if (Model.Item.State != DbExchangeOrder.States.Completed)
+        @if (Model.Item.State is DbExchangeOrder.States.Created or DbExchangeOrder.States.DepositWaiting)
         {
             <form id="ForceConversionForm" asp-controller="ExchangeOrder" asp-action="ForceConversion" asp-route-storeId="@storeId"
                   asp-route-id="@Model.Item.Id"
@@ -48,6 +29,15 @@
         }
     </div>
 </div>
+
+<partial name="_StatusMessage" />
+@if (Model.Item.State is DbExchangeOrder.States.DepositSubmitting or DbExchangeOrder.States.ConversionSubmitting or DbExchangeOrder.States.ReviewRequired or DbExchangeOrder.States.Error)
+{
+    <div class="alert alert-warning">
+        This order will not be submitted again. Check its status in Strike before creating another order.
+        Run the heartbeat to refresh a submitted conversion.
+    </div>
+}
 
 <div class="table-responsive-md">
     <table class="table table-hover">
