@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Npgsql;
 using Strike.Client;
 using Xunit;
 
@@ -162,19 +163,33 @@ public class ExchangeOrderExecutionTests
 
     private sealed class Fixture : IDisposable
     {
-        private readonly SqliteConnection _connection = new("Data Source=:memory:");
+        private readonly SqliteConnection? _connection;
+        private readonly DbContextOptions<PluginDbContext> _options;
         public readonly SaveFailure Failure = new();
         public readonly StrikePeer Http = new();
         public StrikeClient Client { get; }
         public Fixture()
         {
-            _connection.Open();
+            var options = new DbContextOptionsBuilder<PluginDbContext>().AddInterceptors(Failure);
+            var postgres = Environment.GetEnvironmentVariable("STACKER_TEST_POSTGRES");
+            if (string.IsNullOrEmpty(postgres))
+            {
+                _connection = new SqliteConnection("Data Source=:memory:");
+                _connection.Open();
+                options.UseSqlite(_connection);
+            }
+            else
+            {
+                // Optional integration run: use a separate disposable database for every test.
+                var connection = new NpgsqlConnectionStringBuilder(postgres) { Database = "stacker_" + Guid.NewGuid().ToString("N") };
+                options.UseNpgsql(connection.ConnectionString);
+            }
+            _options = options.Options;
             using var db = Context();
             db.Database.EnsureCreated();
             Client = new StrikeClient(StrikeEnvironment.Development, "test-only", Http);
         }
-        public PluginDbContext Context() => new(new DbContextOptionsBuilder<PluginDbContext>()
-            .UseSqlite(_connection).AddInterceptors(Failure).Options);
+        public PluginDbContext Context() => new(_options);
         public async Task<Guid> Seed(DbExchangeOrder.States state)
         {
             await using var db = Context();
@@ -187,7 +202,16 @@ public class ExchangeOrderExecutionTests
             await db.SaveChangesAsync();
             return order.Id;
         }
-        public void Dispose() => _connection.Dispose();
+        public void Dispose()
+        {
+            if (_connection != null)
+                _connection.Dispose();
+            else
+            {
+                using var db = Context();
+                db.Database.EnsureDeleted();
+            }
+        }
     }
 
     private sealed class SaveFailure : SaveChangesInterceptor
