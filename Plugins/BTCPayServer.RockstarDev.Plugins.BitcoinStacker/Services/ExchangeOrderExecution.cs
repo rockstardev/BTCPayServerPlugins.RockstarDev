@@ -15,6 +15,24 @@ namespace BTCPayServer.RockstarDev.Plugins.BitcoinStacker.Services;
 
 public static class ExchangeOrderExecution
 {
+    public static async Task<bool> MarkDepositError(PluginDbContext db, DbExchangeOrder order,
+        object response, CancellationToken cancellationToken)
+    {
+        // A manual conversion may have claimed this order while the deposit read was pending.
+        // Never replace that submission's state with an error from a stale heartbeat context.
+        var changed = await db.ExchangeOrders
+            .Where(a => a.Id == order.Id && a.StoreId == order.StoreId &&
+                a.State == DbExchangeOrder.States.DepositWaiting)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.State, DbExchangeOrder.States.Error), cancellationToken) == 1;
+        await db.Entry(order).ReloadAsync(cancellationToken);
+        if (!changed)
+            return false;
+
+        db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, response);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
     private static async Task<bool> Claim(PluginDbContext db, DbExchangeOrder order,
         DbExchangeOrder.States submitting, CancellationToken cancellationToken)
     {

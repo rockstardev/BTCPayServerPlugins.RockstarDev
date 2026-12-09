@@ -205,9 +205,7 @@ public class ExchangeOrderHeartbeatService(
 
                 if (!resp.IsSuccessStatusCode)
                 {
-                    order.State = DbExchangeOrder.States.Error;
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, resp);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await ExchangeOrderExecution.MarkDepositError(db, order, resp, cancellationToken);
 
                     // exiting the loop
                     continue;
@@ -229,9 +227,7 @@ public class ExchangeOrderHeartbeatService(
                     // Failed and Reversed deposits will also end up here
                     // TODO: If deposit failed, initiate it again
 
-                    order.State = DbExchangeOrder.States.Error;
-                    db.AddExchangeOrderLogs(order.Id, DbExchangeOrderLog.Events.Error, resp);
-                    await db.SaveChangesAsync(cancellationToken);
+                    await ExchangeOrderExecution.MarkDepositError(db, order, resp, cancellationToken);
                 }
             }
 
