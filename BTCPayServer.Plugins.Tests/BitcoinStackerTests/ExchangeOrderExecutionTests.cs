@@ -100,6 +100,42 @@ public class ExchangeOrderExecutionTests
     }
 
     [Fact]
+    public async Task StaleDepositFailureCannotOverwriteAnAcceptedConversion()
+    {
+        using var f = new Fixture();
+        await f.Seed(DbExchangeOrder.States.DepositWaiting);
+        await using var heartbeat = f.Context();
+        var staleOrder = await heartbeat.ExchangeOrders.SingleAsync();
+        f.Http.QuoteState = "PENDING";
+        await using (var manual = f.Context())
+            Assert.True(await ExchangeOrderExecution.Convert(manual,
+                await manual.ExchangeOrders.SingleAsync(), f.Client, default));
+
+        Assert.False(await ExchangeOrderExecution.MarkDepositError(heartbeat, staleOrder, new { error = "deposit failed" }, default));
+        Assert.Equal(DbExchangeOrder.States.ConversionSubmitting, staleOrder.State);
+        Assert.Empty(await heartbeat.ExchangeOrderLogs.Where(l => l.Event == DbExchangeOrderLog.Events.Error).ToListAsync());
+
+        f.Http.QuoteState = "COMPLETED";
+        await ExchangeOrderExecution.RefreshConversion(heartbeat, staleOrder, f.Client, default);
+        await using var read = f.Context();
+        Assert.Equal(DbExchangeOrder.States.Completed, (await read.ExchangeOrders.SingleAsync()).State);
+        Assert.Equal(1, f.Http.Executions);
+    }
+
+    [Fact]
+    public async Task DepositFailureMarksAndLogsOnlyAWaitingOrder()
+    {
+        using var f = new Fixture();
+        await f.Seed(DbExchangeOrder.States.DepositWaiting);
+        await using var db = f.Context();
+        var order = await db.ExchangeOrders.SingleAsync();
+        Assert.True(await ExchangeOrderExecution.MarkDepositError(db, order, new { error = "deposit failed" }, default));
+        Assert.Equal(DbExchangeOrder.States.Error, order.State);
+        Assert.False(await ExchangeOrderExecution.MarkDepositError(db, order, new { error = "deposit failed again" }, default));
+        Assert.Single(await db.ExchangeOrderLogs.Where(l => l.Event == DbExchangeOrderLog.Events.Error).ToListAsync());
+    }
+
+    [Fact]
     public async Task ManualCentPrecisionIsSavedWhenTheOrderIsClaimed()
     {
         using var f = new Fixture();
