@@ -73,7 +73,8 @@ public class ExchangeOrderExecutionTests
             if (deposit)
                 Assert.False(await ExchangeOrderExecution.CreateDeposit(db, order, f.Client, Guid.NewGuid(), default));
             else
-                Assert.False(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
+                // The execution response was lost, but GET confirms this exact quote completed.
+                Assert.True(await ExchangeOrderExecution.Convert(db, order, f.Client, default));
         }
         await using var retry = f.Context();
         var retryOrder = await retry.ExchangeOrders.SingleAsync();
