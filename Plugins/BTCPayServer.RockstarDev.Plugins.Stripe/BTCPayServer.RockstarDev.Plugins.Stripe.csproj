@@ -9,7 +9,7 @@
     <PropertyGroup>
         <Product>Stripe</Product>
         <Description>**Do not install this if you’re unsure of what you’re doing.** Collection of tools on top of Stripe API.</Description>
-        <Version>0.0.4</Version>
+        <Version>0.0.5</Version>
     </PropertyGroup>
     <!-- Plugin development properties -->
     <PropertyGroup>
@@ -18,30 +18,18 @@
         <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
     </PropertyGroup>
 
-    <!-- This will make sure that referencing BTCPayServer doesn't put any artifact in the published directory -->
+    <!-- EF tooling needs the host's dependencies in development, but not in Release packages. -->
     <ItemDefinitionGroup>
         <ProjectReference>
             <Properties>StaticWebAssetsEnabled=false</Properties>
-            <Private>false</Private>
-            <ExcludeAssets>runtime;native;build;buildTransitive;contentFiles</ExcludeAssets>
+            <Private Condition="'$(Configuration)' == 'Release'">false</Private>
+            <ExcludeAssets Condition="'$(Configuration)' == 'Release'">runtime;native;build;buildTransitive;contentFiles</ExcludeAssets>
         </ProjectReference>
     </ItemDefinitionGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\..\submodules\btcpayserver\BTCPayServer\BTCPayServer.csproj"/>
     </ItemGroup>
-
-    <!-- This is all so that we can generate entity framework migrations in design mode
-    <Target Name="PrepareEntityFrameworkMigrationDependency" BeforeTargets="BeforeBuild">
-        <Copy SourceFiles="..\..\submodules\btcpayserver\BTCPayServer\bin\Debug\net8.0\BTCPayServer.dll"
-              DestinationFolder="$(OutputPath)"
-              Condition="'$(Configuration)' == 'Debug'" />
-        <Copy SourceFiles="..\..\submodules\btcpayserver\BTCPayServer.Abstractions\bin\Debug\net8.0\BTCPayServer.Abstractions.dll"
-              DestinationFolder="$(OutputPath)"
-              Condition="'$(Configuration)' == 'Debug'" />
-    </Target>
-     -->
-
 
     <ItemGroup>
         <PackageReference Include="Stripe.net" Version="47.1.0"/>
@@ -53,9 +41,10 @@
         </ItemGroup>
         <Copy SourceFiles="@(StripeNetFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true"/>
     </Target>
-    <ItemGroup>
-        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0"/>
-        <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0"/>
-        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15"/>
+    <!-- Keep migration tooling available during development, but out of published plugins. -->
+    <ItemGroup Condition="'$(Configuration)' != 'Release'">
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.12.0" PrivateAssets="all"/>
+        <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.MSBuild" Version="5.12.0" PrivateAssets="all"/>
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" PrivateAssets="all"/>
     </ItemGroup>
 </Project>
