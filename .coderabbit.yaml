@@ -2,7 +2,6 @@ language: en-US
 tone_instructions: ''
 early_access: false
 enable_free_tier: true
-auto_resolve_threads: true
 reviews:
   profile: chill
   request_changes_workflow: false
@@ -53,7 +52,6 @@ reviews:
       enabled: true
     github-checks:
       enabled: true
-      timeout_ms: 90000
     languagetool:
       enabled: true
       enabled_rules: []
