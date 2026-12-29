@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using BTCPayServer.Abstractions.Contracts;
+using BTCPayServer.Abstractions.Extensions;
 using BTCPayServer.Configuration;
 using BTCPayServer.RockstarDev.Plugins.VendorPay.Data.Models;
 using Microsoft.AspNetCore.Mvc;
@@ -39,7 +40,14 @@ public class InvoicesDownloadHelper(
                     byte[] fileBytes;
 
                     if (fileUrl?.Contains("/LocalStorage/") == true)
+                    {
+                        // GetFileUrl escapes the stored filename as a single URL path segment.
+                        filename = Uri.UnescapeDataString(filename);
+                        if (filename is "" or "." or ".." || !filename.IsValidFileName())
+                            throw new InvalidDataException("Invalid local invoice filename.");
+
                         fileBytes = await File.ReadAllBytesAsync(Path.Combine(dataDirectories.Value.StorageDir, filename));
+                    }
                     else
                         fileBytes = await httpClient.DownloadFileAsByteArray(fileUrl);
 
