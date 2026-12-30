@@ -34,13 +34,14 @@ public class EmailService(
         return (await emailSender.GetEmailSettings() ?? new EmailSettings()).IsComplete();
     }
 
-    private async Task SendBulkEmail(string storeId, IEnumerable<EmailRecipient> recipients)
+    private async Task<HashSet<EmailRecipient>> SendBulkEmail(string storeId, IEnumerable<EmailRecipient> recipients)
     {
+        var accepted = new HashSet<EmailRecipient>();
         var emailSettings = await (await emailSenderFactory.GetEmailSender(storeId)).GetEmailSettings();
         if (emailSettings?.IsComplete() != true)
-            return;
+            return accepted;
 
-        var client = await emailSettings.CreateSmtpClient();
+        using var client = await emailSettings.CreateSmtpClient();
         try
         {
             foreach (var recipient in recipients)
@@ -52,6 +53,8 @@ public class EmailService(
                     message.Subject = recipient.Subject;
                     message.Body = new TextPart("plain") { Text = recipient.MessageText };
                     var response = await client.SendAsync(message);
+                    // SMTP acceptance remains successful even if event publication or QUIT fails.
+                    accepted.Add(recipient);
                     eventAggregator.Publish(new EmailSentEvent(response.ResponseText, message));
                 }
                 catch (Exception ex)
@@ -61,8 +64,17 @@ public class EmailService(
         }
         finally
         {
-            await client.DisconnectAsync(true);
+            try
+            {
+                await client.DisconnectAsync(true);
+            }
+            catch (Exception ex)
+            {
+                logs.PayServer.LogError(ex, "Error disconnecting from the SMTP server");
+            }
         }
+
+        return accepted;
     }
 
     public async Task SendSuccessfulInvoicePaymentEmail(List<PayrollInvoice> invoices)
@@ -139,11 +151,11 @@ public class EmailService(
         return "https://mempool.space/testnet/address/{0}";
     }
 
-    public async Task SendUserInvitationEmail(PayrollUser model, string subject, string body, string vendorPayRegisterationLink)
+    public async Task<bool> SendUserInvitationEmail(PayrollUser model, string subject, string body, string vendorPayRegisterationLink)
     {
         var emailSettings = await (await emailSenderFactory.GetEmailSender(model.StoreId)).GetEmailSettings();
         if (emailSettings?.IsComplete() != true)
-            return;
+            return false;
 
         var storeName = (await storeRepo.FindStore(model.StoreId))?.StoreName;
         var recipient = new EmailRecipient
@@ -156,7 +168,8 @@ public class EmailService(
                 .Replace("{VendorPayRegisterLink}", vendorPayRegisterationLink)
         };
         var emailRecipients = new List<EmailRecipient> { recipient };
-        await SendBulkEmail(model.StoreId, emailRecipients);
+        var accepted = await SendBulkEmail(model.StoreId, emailRecipients);
+        return accepted.Contains(recipient);
     }
 
     public async Task<bool> SendInvoiceEmailReminder(PayrollUser model, string subject, string body)
@@ -182,8 +195,8 @@ public class EmailService(
                 .Replace("{VendorPayPublicLink}", settings.VendorPayPublicLink)
         };
         var emailRecipients = new List<EmailRecipient> { recipient };
-        await SendBulkEmail(model.StoreId, emailRecipients);
-        return true;
+        var accepted = await SendBulkEmail(model.StoreId, emailRecipients);
+        return accepted.Contains(recipient);
     }
 
     public async Task SendAdminNotificationOnInvoiceUpload(string storeId, PayrollInvoice invoice)

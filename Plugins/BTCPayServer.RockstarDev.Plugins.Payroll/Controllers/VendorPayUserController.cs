@@ -227,12 +227,18 @@ public class VendorPayUserController(
                 Token = GenerateUniqueToken(),
                 CreatedAt = DateTime.UtcNow
             };
+            bool emailSent;
             try
             {
-                await emailService.SendUserInvitationEmail(dbUser, model.UserInviteEmailSubject, model.UserInviteEmailBody,
+                emailSent = await emailService.SendUserInvitationEmail(dbUser, model.UserInviteEmailSubject, model.UserInviteEmailBody,
                     Url.Action(nameof(PublicController.AcceptInvitation), "Public", new { storeId = CurrentStore.Id, invitation.Token }, Request.Scheme));
             }
             catch (Exception)
+            {
+                emailSent = false;
+            }
+
+            if (!emailSent)
             {
                 ModelState.AddModelError(nameof(model.Email),
                     "Invitation email sending failed, kindly check your SMTP settings and ensure they are correct");
@@ -296,8 +302,18 @@ public class VendorPayUserController(
         }
 
         var existingInvitation = ctx.PayrollInvitations.FirstOrDefault(i => i.Email == user.Email && i.StoreId == CurrentStore.Id);
-        existingInvitation.Token = GenerateUniqueToken();
-        existingInvitation.CreatedAt = DateTime.UtcNow;
+        if (existingInvitation == null)
+        {
+            TempData.SetStatusMessageModel(new StatusMessageModel
+            {
+                Message = "Cannot resend invitation. No invitation exists for this user", Severity = StatusMessageModel.StatusSeverity.Error
+            });
+            return RedirectToAction(nameof(List), new { storeId = CurrentStore.Id });
+        }
+
+        var token = GenerateUniqueToken();
+        var createdAt = DateTime.UtcNow;
+        bool emailSent;
         try
         {
             var settings = await ctx.GetSettingAsync(storeId);
@@ -307,10 +323,15 @@ public class VendorPayUserController(
             var userInviteEmailSubject = string.IsNullOrWhiteSpace(settings.UserInviteEmailSubject)
                 ? VendorPaySettingViewModel.Defaults.UserInviteEmailSubject
                 : settings.UserInviteEmailSubject;
-            await emailService.SendUserInvitationEmail(user, userInviteEmailSubject, userInviteEmailBody,
-                Url.Action("AcceptInvitation", "Public", new { storeId = CurrentStore.Id, existingInvitation.Token }, Request.Scheme));
+            emailSent = await emailService.SendUserInvitationEmail(user, userInviteEmailSubject, userInviteEmailBody,
+                Url.Action("AcceptInvitation", "Public", new { storeId = CurrentStore.Id, Token = token }, Request.Scheme));
         }
         catch (Exception)
+        {
+            emailSent = false;
+        }
+
+        if (!emailSent)
         {
             TempData.SetStatusMessageModel(new StatusMessageModel
             {
@@ -320,6 +341,8 @@ public class VendorPayUserController(
             return RedirectToAction(nameof(List), new { storeId = CurrentStore.Id });
         }
 
+        existingInvitation.Token = token;
+        existingInvitation.CreatedAt = createdAt;
         ctx.Update(existingInvitation);
         await ctx.SaveChangesAsync();
         TempData.SetStatusMessageModel(new StatusMessageModel
